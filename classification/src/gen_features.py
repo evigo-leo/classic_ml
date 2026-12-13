@@ -5,6 +5,30 @@ from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import FunctionTransformer
 
 
+def train_test_add_time_delta(train_data, test_data):
+    """
+    Разметить интервалы между транзакциями на новых данных (test)
+    с учетом исторических данных (train)
+    """
+    train = train_data.copy()
+    test = test_data.copy()
+
+    # Введём флаг для итогового разделения выборок
+    train["is_test"] = 0
+    test["is_test"] = 1
+
+    # Объединяем в общую временную шкалу
+    data_full = pd.concat([train, test], ignore_index=True)
+
+    # Сортируем по карте и времени и считаем разницу с прошлой транзакцией
+    data_full = add_time_delta(data_full)
+
+    # Делим обратно на train и test
+    train = data_full[data_full["is_test"] == 0].drop(columns=["is_test"]).copy()
+    test = data_full[data_full["is_test"] == 1].drop(columns=["is_test"]).copy()
+    return train, test
+
+
 def date_transform(data):
     """Получить составляющие от полной даты"""
     data_out = data.copy()
@@ -48,7 +72,7 @@ def get_distance(data):
     return data_out.drop(columns=['lat', 'long', 'merch_lat', 'merch_long'])
 
 
-def get_time_delta(data):
+def add_time_delta(data):
     """Вычислить время между транзакциями по каждой карте"""
     data_out = data.copy()
     data_out = data_out.sort_values(by=["cc_num", "unix_time"])
@@ -59,7 +83,7 @@ def get_time_delta(data):
     data_out["time_delta_sec"] = data_out["time_delta_sec"].fillna(864000)
     # Возвращаем строки строго в тот порядок и с теми индексами, которые были на входе
     data_out = data_out.loc[data.index]
-    return data_out.drop(columns=["cc_num", "unix_time"])
+    return data_out.drop("unix_time", axis=1)
 
 
 def get_log_city_pop(data):
@@ -182,7 +206,7 @@ class PriceShockTransformer(BaseEstimator, TransformerMixin):
         X_out['price_shock_index'] = X_out['amt'] / month_income
 
         # Удаляем вспомогательные столбцы
-        X_out = X_out.drop(columns=['zip', 'income', 'total_returns'])
+        X_out = X_out.drop(columns=['year', 'zip', 'income', 'total_returns'])
 
         # Записываем названия столбцов в переменную и восстанавливаем индексы
         self.out_cols_ = list(X_out.columns)
